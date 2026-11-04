@@ -117,6 +117,12 @@ function Boot() {
         // Recursos que o backend ainda não devolve — ver src/lib/mockSettings.ts
         branchObj.settingsWeb = applyMockSettings(branchObj.settingsWeb)
 
+        // QR de mesa só entra no cardápio quando a integração com a loja está pronta.
+        if (mode === 'mesa' && branchObj.settingsWeb?.mesaErpAvailable !== true) {
+          setBootError('mesaUnavailable')
+          return
+        }
+
         // A branch pode só operar em mesa, ou só em balcão. QR com modo não
         // permitido cai no primeiro modo aceito — melhor que rodar num modo
         // que a casa não atende (ex: pedir "senha de balcão" onde não há balcão)

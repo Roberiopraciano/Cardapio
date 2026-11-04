@@ -13,7 +13,7 @@ import type { IconName } from './Icon'
  * conexão com o cardápio", mandando o cliente conferir a internet dele para
  * consertar um problema que estava no QR Code da mesa.
  */
-export type BootErrorKind = 'noBranch' | 'badLink' | 'network' | 'notFound' | 'server'
+export type BootErrorKind = 'noBranch' | 'badLink' | 'network' | 'notFound' | 'server' | 'mesaUnavailable'
 
 interface Copy {
   icon: IconName
@@ -25,6 +25,13 @@ interface Copy {
 }
 
 const COPY: Record<BootErrorKind, Copy> = {
+  mesaUnavailable: {
+    icon: 'warning',
+    title: 'Mesa indisponível',
+    text: 'Os pedidos pela mesa não estão disponíveis nesta unidade. Chame um atendente para fazer seu pedido.',
+    retry: false,
+    scan: false,
+  },
   noBranch: {
     icon: 'qrcode',
     title: 'QR Code inválido',

@@ -296,6 +296,8 @@ export interface Branch {
      * na mesa. Ver `lib/mesaErp.ts`.
      */
     mesaErpEnabled?: boolean
+    /** Integração de mesa habilitada e Branch ID Desk configurado. */
+    mesaErpAvailable?: boolean
     useQrCodeOnPayment?: boolean
     paymentMethods?: {
       payAtCounter?: boolean
