@@ -57,6 +57,8 @@ export interface OrderPayloadInput {
   deliveryAddress?: DeliveryAddress | null
   /** Taxa de entrega do bairro, já somada em `total` (subtotal continua só dos itens). */
   deliveryFee?: number
+  /** Ponto confirmado no mapa (unidade com taxa pelo mapa): o servidor recalcula a taxa por ele. */
+  deliveryPoint?: { lat: number; lng: number } | null
   /** Delivery pago em dinheiro: se precisa de troco e para quanto. Ausente = não é dinheiro. */
   cash?: { needsChange: boolean; changeFor?: number }
   /** UUID do envio: o mesmo em cada retentativa, para o backend não duplicar o pedido. */
@@ -130,7 +132,9 @@ export function buildOrderPayload(i: OrderPayloadInput) {
     ...(changeFor > 0 ? { changeFor } : {}),
     deliveryFee: i.deliveryFee ?? 0,
     // O servidor cobra a taxa do cadastro do bairro, não o valor acima
-    ...(i.deliveryAddress?.neighborhoodId ? { neighborhoodId: i.deliveryAddress.neighborhoodId } : {}),
+    // "Outro bairro" não é id de bairro: o servidor cobra a taxa fixa da unidade
+    ...(/^[a-f\d]{24}$/i.test(i.deliveryAddress?.neighborhoodId ?? '') ? { neighborhoodId: i.deliveryAddress!.neighborhoodId } : {}),
+    ...(i.deliveryAddress && i.deliveryPoint ? { deliveryPoint: { lat: i.deliveryPoint.lat, lng: i.deliveryPoint.lng } } : {}),
     installments: 1,
     // O cardápio não processa pagamento no pinpad. Enviar null explicitamente
     // evita que consumidores do pedido interpretem a ausência como array vazio.

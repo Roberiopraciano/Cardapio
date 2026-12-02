@@ -1,7 +1,39 @@
 // Espelho de rest.dart — todas as chamadas públicas (sem Bearer token)
 
 import type { Offer } from '../types'
-import type { Neighborhood } from '../lib/deliveryAddress'
+import { type DeliveryConfig, type Neighborhood, EMPTY_DELIVERY_CONFIG } from '../lib/deliveryAddress'
+
+/** Cotação de entrega pelo mapa (só o que o cliente pode ver). */
+export interface DeliveryQuote {
+  delivers: boolean
+  message: string
+  fee: number | null
+  km: number | null
+  timeMin: number | null
+  timeMax: number | null
+  timeText: string | null
+  region: string | null
+  minOrder: number | null
+  lat: number
+  lng: number
+}
+
+export interface GeocodedPoint {
+  lat: number
+  lng: number
+  /** 'numero' | 'cep' | 'rua' | 'manual' (não achou: parte da loja) */
+  precision: string
+  /** Quanto o pino pode sair do ponto encontrado, em metros. */
+  dragLimitMeters: number
+  label: string
+}
+
+export interface AddressQuoteResponse {
+  located: boolean
+  message?: string
+  point: GeocodedPoint | null
+  quote: DeliveryQuote | null
+}
 
 const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? ''
 
@@ -357,10 +389,44 @@ export const api = {
     return typeof n === 'number' ? n : null
   },
 
-  /** Bairros do delivery da unidade, cada um com a taxa de entrega. Vazio = unidade sem taxa por bairro. */
-  getNeighborhoods: async (branchId: string): Promise<Neighborhood[]> => {
-    const res = await request<{ data?: Neighborhood[] }>(`api/delivery/neighborhoods?branch=${branchId}`)
-    return Array.isArray(res.data) ? res.data : []
+  /**
+   * Como a unidade cobra a entrega: bairros (cada um com a taxa), taxa fixa,
+   * pedido mínimo e o modo ('neighborhoods' ou 'hex' = pelo mapa).
+   */
+  getDeliveryConfig: async (branchId: string): Promise<DeliveryConfig> => {
+    const res = await request<{ data?: Neighborhood[]; mode?: string; fixedFee?: number | null; minOrder?: number | null }>(
+      `api/delivery/neighborhoods?branch=${branchId}`,
+    )
+    return {
+      ...EMPTY_DELIVERY_CONFIG,
+      neighborhoods: Array.isArray(res.data) ? res.data : [],
+      mode: res.mode === 'hex' ? 'hex' : 'neighborhoods',
+      fixedFee: typeof res.fixedFee === 'number' ? res.fixedFee : null,
+      minOrder: typeof res.minOrder === 'number' && res.minOrder > 0 ? res.minOrder : null,
+    }
+  },
+
+  /** Endereço -> ponto no mapa + cotação (unidade com taxa pelo mapa). */
+  quoteAddress: (branchId: string, a: { cep: string; street: string; number: string; district: string; city: string; state: string }) => {
+    const q = new URLSearchParams({ branch: branchId, cep: a.cep, street: a.street, number: a.number, district: a.district, city: a.city, state: a.state })
+    return request<AddressQuoteResponse>(`api/delivery/quote/address?${q.toString()}`)
+  },
+
+  /** Cotação do ponto depois de o cliente ajustar o pino. */
+  quotePoint: async (branchId: string, lat: number, lng: number): Promise<DeliveryQuote> => {
+    const path = 'api/delivery/quote/point'
+    let res: Response
+    try {
+      res = await fetch(`${BASE_URL}/${path}`, withTimeout({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ branch: branchId, lat, lng }),
+      }))
+    } catch (e) {
+      throw new ApiError(0, path, e instanceof Error ? e.message : 'network')
+    }
+    if (!res.ok) throw new ApiError(res.status, path)
+    return ((await res.json()) as { quote: DeliveryQuote }).quote
   },
 
   getBranch: (id: string) =>

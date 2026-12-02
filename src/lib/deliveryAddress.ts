@@ -17,6 +17,19 @@ export interface DeliveryAddress {
   reference: string
   city: string
   state: string
+  /**
+   * Ponto confirmado pelo cliente no mapa (unidade com taxa por mandala/H3).
+   * Fora do EMPTY_ADDRESS de propósito: não entra na comparação de endereços.
+   */
+  point?: GeoPoint | null
+}
+
+/** Campos de texto do endereço (tudo menos o ponto no mapa). */
+export type AddressTextField = Exclude<keyof DeliveryAddress, 'point'>
+
+export interface GeoPoint {
+  lat: number
+  lng: number
 }
 
 export const EMPTY_ADDRESS: DeliveryAddress = {
@@ -65,6 +78,38 @@ export interface Neighborhood {
   name: string
   fee: number
   feeTitle?: string
+  /** 'registered' = cadastrado pela loja · 'real' = bairro oficial com taxa */
+  source?: 'registered' | 'real'
+}
+
+/**
+ * Como a unidade cobra a entrega (GET api/delivery/neighborhoods):
+ * - `neighborhoods`: o cliente escolhe o bairro da lista; `fixedFee` vale para
+ *   "Outro bairro" (ou para todos, quando não há lista).
+ * - `hex`: endereço + pino no mapa; a taxa vem da cotação (api/delivery/quote).
+ */
+export interface DeliveryConfig {
+  neighborhoods: Neighborhood[]
+  mode: 'neighborhoods' | 'hex'
+  fixedFee: number | null
+  minOrder: number | null
+}
+
+export const EMPTY_DELIVERY_CONFIG: DeliveryConfig = { neighborhoods: [], mode: 'neighborhoods', fixedFee: null, minOrder: null }
+
+/** `neighborhoodId` de quem escolheu "Outro bairro" (cobra a taxa de valor fixo). */
+export const OTHER_NEIGHBORHOOD = 'outro'
+
+/** Aceita a lista antiga (só bairros) ou a configuração completa. */
+function toConfig(c: DeliveryConfig | Neighborhood[] | undefined): DeliveryConfig {
+  if (!c) return EMPTY_DELIVERY_CONFIG
+  return Array.isArray(c) ? { ...EMPTY_DELIVERY_CONFIG, neighborhoods: c } : c
+}
+
+/** Na lista de bairros cabe a opção "Outro bairro"? (há lista e taxa fixa) */
+export function allowsOtherNeighborhood(c: DeliveryConfig | Neighborhood[]): boolean {
+  const cfg = toConfig(c)
+  return cfg.mode === 'neighborhoods' && cfg.neighborhoods.length > 0 && cfg.fixedFee !== null
 }
 
 function normName(v: string): string {
@@ -82,26 +127,39 @@ export function addressNeighborhood(a: DeliveryAddress | null, list: Neighborhoo
   return a?.neighborhoodId ? (list.find((n) => n._id === a.neighborhoodId) ?? null) : null
 }
 
-/** Taxa de entrega do endereço; 0 quando a unidade não cadastrou bairros. */
-export function deliveryFeeFor(a: DeliveryAddress | null, list: Neighborhood[]): number {
-  return addressNeighborhood(a, list)?.fee ?? 0
+/**
+ * Taxa de entrega do endereço no modo bairros: a do bairro escolhido; senão a
+ * taxa fixa (para "Outro bairro" ou quando a unidade não tem lista); senão 0.
+ * No modo mapa a taxa vem da cotação, não daqui.
+ */
+export function deliveryFeeFor(a: DeliveryAddress | null, config: DeliveryConfig | Neighborhood[] = []): number {
+  const cfg = toConfig(config)
+  if (cfg.mode === 'hex' || !a) return 0
+  const hood = addressNeighborhood(a, cfg.neighborhoods)
+  if (hood) return hood.fee
+  if (cfg.fixedFee !== null && (cfg.neighborhoods.length === 0 || a.neighborhoodId === OTHER_NEIGHBORHOOD)) return cfg.fixedFee
+  return 0
 }
 
 /**
- * Campos obrigatórios que faltam — vazio = endereço completo. Com bairros
- * cadastrados na unidade o bairro tem de ser um deles (é dele que vem a taxa).
+ * Campos obrigatórios que faltam — vazio = endereço completo. Com bairros na
+ * unidade o bairro tem de ser um deles (ou "Outro bairro", se houver taxa
+ * fixa). No modo mapa o ponto tem de estar confirmado.
  */
-export function missingAddressFields(a: DeliveryAddress, neighborhoods: Neighborhood[] = []): (keyof DeliveryAddress)[] {
+export function missingAddressFields(a: DeliveryAddress, config: DeliveryConfig | Neighborhood[] = []): (keyof DeliveryAddress)[] {
+  const cfg = toConfig(config)
   const required: (keyof DeliveryAddress)[] = ['street', 'number', 'district', 'reference', 'city', 'state']
-  const missing = required.filter((k) => !a[k].trim())
-  if (neighborhoods.length > 0 && !addressNeighborhood(a, neighborhoods) && !missing.includes('district')) {
-    missing.push('district')
+  const missing = required.filter((k) => !String(a[k] ?? '').trim())
+  if (cfg.mode === 'neighborhoods' && cfg.neighborhoods.length > 0 && !missing.includes('district')) {
+    const other = a.neighborhoodId === OTHER_NEIGHBORHOOD && allowsOtherNeighborhood(cfg)
+    if (!other && !addressNeighborhood(a, cfg.neighborhoods)) missing.push('district')
   }
+  if (cfg.mode === 'hex' && !a.point) missing.push('point')
   return missing
 }
 
-export function isAddressComplete(a: DeliveryAddress | null, neighborhoods: Neighborhood[] = []): a is DeliveryAddress {
-  return a !== null && missingAddressFields(a, neighborhoods).length === 0
+export function isAddressComplete(a: DeliveryAddress | null, config: DeliveryConfig | Neighborhood[] = []): a is DeliveryAddress {
+  return a !== null && missingAddressFields(a, config).length === 0
 }
 
 /** "Rua X, 490" */
@@ -157,7 +215,7 @@ export function selectedAddress(book: AddressBook): SavedAddress | null {
 
 /** Mesmo endereço digitado de novo (ignora caixa e espaços) não vira duplicata. */
 function sameAddress(a: DeliveryAddress, b: DeliveryAddress): boolean {
-  const norm = (x: DeliveryAddress) => (Object.keys(EMPTY_ADDRESS) as (keyof DeliveryAddress)[])
+  const norm = (x: DeliveryAddress) => (Object.keys(EMPTY_ADDRESS) as AddressTextField[])
     .map((k) => (k === 'cep' ? cepDigits(x[k]) : x[k]).toLowerCase().replace(/\s+/g, ' ').trim())
     .join('|')
   return norm(a) === norm(b)

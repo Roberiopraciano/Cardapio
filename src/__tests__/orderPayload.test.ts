@@ -172,6 +172,24 @@ describe('delivery com entrega no endereço', () => {
     expect(p.amount).toBe(47.5)
   })
 
+  it('"Outro bairro" não vira neighborhoodId (o servidor cobra a taxa fixa)', () => {
+    const p = buildOrderPayload(input({ mode: 'delivery', deliveryFee: 5, deliveryAddress: { ...address, neighborhoodId: 'outro' } }))
+    expect(p).not.toHaveProperty('neighborhoodId')
+    expect(p.deliveryFee).toBe(5)
+  })
+
+  it('no modo mapa manda o ponto confirmado para o servidor recalcular a taxa', () => {
+    const p = buildOrderPayload(input({
+      mode: 'delivery', deliveryAddress: address, deliveryPoint: { lat: -3.73, lng: -38.52 },
+    }))
+    expect(p.deliveryPoint).toEqual({ lat: -3.73, lng: -38.52 })
+  })
+
+  it('retirada não manda ponto', () => {
+    const p = buildOrderPayload(input({ mode: 'delivery', deliveryAddress: null, deliveryPoint: { lat: -3.73, lng: -38.52 } }))
+    expect(p).not.toHaveProperty('deliveryPoint')
+  })
+
   it('sem bairro cadastrado não manda neighborhoodId e a taxa é zero', () => {
     const p = buildOrderPayload(input({ mode: 'delivery', deliveryAddress: address }))
     expect(p.deliveryFee).toBe(0)

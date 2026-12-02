@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCartStore } from '../store/cartStore'
 import { useAppStore } from '../store/appStore'
-import { api, OrderError, MesaError } from '../api/client'
+import { api, OrderError, MesaError, type DeliveryQuote } from '../api/client'
 import { formatCurrency, calcCartItemSubtotal, calcPackagingTotal, calcTmProduto } from '../lib/pricing'
 import { checkBranchOpen } from '../lib/businessPeriod'
 import { isOutOfStock, checkValidPeriod } from '../lib/stock'
@@ -37,7 +37,7 @@ import CheckoutStepper, { type Step } from '../components/CheckoutStepper'
 import DeliveryAddressModal from '../components/DeliveryAddressModal'
 import {
   type AddressBook, loadAddressBook, saveAddressBook, selectedAddress, selectAddress, removeAddress, upsertAddress,
-  isAddressComplete, addressLine1, addressLine2, deliveryFeeFor, type Neighborhood,
+  isAddressComplete, addressLine1, addressLine2, deliveryFeeFor, type DeliveryConfig, EMPTY_DELIVERY_CONFIG,
 } from '../lib/deliveryAddress'
 import DeliveryAddressList from '../components/DeliveryAddressList'
 import { parseMoney, changeForError, changeAmount, brl } from '../lib/cashChange'
@@ -112,15 +112,33 @@ export default function Checkout() {
   const [couponOpen, setCouponOpen] = useState(couponCode !== '')
   const deliverToAddress = mode === 'delivery' && fulfillment === 'entrega'
   // Bairros da unidade (Cadastros > Delivery). Vazio = unidade sem taxa por bairro
-  const [neighborhoods, setNeighborhoods] = useState<Neighborhood[]>([])
+  const [delivery, setDelivery] = useState<DeliveryConfig>(EMPTY_DELIVERY_CONFIG)
   useEffect(() => {
     if (mode !== 'delivery' || !params?.branchId) return
     let cancelled = false
-    api.getNeighborhoods(params.branchId)
-      .then((list) => { if (!cancelled) setNeighborhoods(list) })
+    api.getDeliveryConfig(params.branchId)
+      .then((cfg) => { if (!cancelled) setDelivery(cfg) })
       .catch(() => { /* sem a lista, o bairro segue digitado e sem taxa */ })
     return () => { cancelled = true }
   }, [mode, params?.branchId])
+
+  // Unidade com taxa pelo mapa: cota de novo o ponto do endereço escolhido
+  // (o endereço salvo no aparelho pode ser de outro dia, com outra taxa)
+  const [hexQuote, setHexQuote] = useState<{ key: string; quote: DeliveryQuote | null } | null>(null)
+  const pointKey = address?.point ? `${address.point.lat},${address.point.lng}` : ''
+  useEffect(() => {
+    if (delivery.mode !== 'hex' || !deliverToAddress || !params?.branchId || !address?.point) return
+    let cancelled = false
+    const key = pointKey
+    api.quotePoint(params.branchId, address.point.lat, address.point.lng)
+      .then((quote) => { if (!cancelled) setHexQuote({ key, quote }) })
+      .catch(() => { if (!cancelled) setHexQuote({ key, quote: null }) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [delivery.mode, deliverToAddress, params?.branchId, pointKey])
+  // Cotação de outro ponto (ou nenhuma ainda) = carregando
+  const hexLoading = delivery.mode === 'hex' && !!pointKey && hexQuote?.key !== pointKey
+  const currentHexQuote = delivery.mode === 'hex' && hexQuote?.key === pointKey ? hexQuote : null
 
   // Delivery tem a etapa de entrega; balcão e mesa vão direto ao pagamento
   const steps: Step[] = mode === 'delivery' ? ['entrega', 'pagamento', 'confirmacao'] : ['pagamento', 'confirmacao']
@@ -220,7 +238,16 @@ export default function Checkout() {
   const subtotal = total()
   /** Itens com desconto do cupom, sem a taxa de entrega. */
   const itemsTotal = totalWithCoupon()
-  const deliveryFee = deliverToAddress ? deliveryFeeFor(address, neighborhoods) : 0
+  const deliveryFee = !deliverToAddress ? 0
+    : delivery.mode === 'hex' ? (currentHexQuote?.quote?.delivers ? currentHexQuote.quote.fee ?? 0 : 0)
+      : deliveryFeeFor(address, delivery)
+  /** Motivo para não fechar a entrega (fora da área, cotação pendente, pedido mínimo); null = ok. */
+  const deliveryBlock: string | null = !deliverToAddress || !isAddressComplete(address, delivery) ? null
+    : delivery.mode === 'hex' && (hexLoading || !currentHexQuote) ? 'Calculando a taxa de entrega…'
+      : delivery.mode === 'hex' && !currentHexQuote?.quote ? 'Não foi possível calcular a entrega. Confira o endereço.'
+        : delivery.mode === 'hex' && !currentHexQuote?.quote?.delivers ? (currentHexQuote?.quote?.message ?? 'Ainda não entregamos neste endereço.')
+          : delivery.minOrder !== null && itemsTotal < delivery.minOrder ? `Pedido mínimo para entrega: ${formatCurrency(delivery.minOrder)}.`
+            : null
   const finalTotal = itemsTotal + deliveryFee
   const tmProduto = calcTmProduto(items, itemsTotal)
   const changeFor = parseMoney(changeForText)
@@ -351,8 +378,12 @@ export default function Checkout() {
 
   /** Confere a etapa atual antes de avançar; a última envia o pedido. */
   const handleContinue = () => {
-    if (step === 'entrega' && deliverToAddress && !isAddressComplete(address, neighborhoods)) {
+    if (step === 'entrega' && deliverToAddress && !isAddressComplete(address, delivery)) {
       openAddress()
+      return
+    }
+    if (step === 'entrega' && deliveryBlock) {
+      setError(deliveryBlock); toast.error(deliveryBlock)
       return
     }
     if (step === 'pagamento' && pickPayment && !selectedPayment) {
@@ -525,9 +556,15 @@ export default function Checkout() {
       setError(`Informe o número da sua ${comandaLabel.toLowerCase()}.`)
       return
     }
-    if (deliverToAddress && !isAddressComplete(address, neighborhoods)) {
+    if (deliverToAddress && !isAddressComplete(address, delivery)) {
       setStepIdx(steps.indexOf('entrega'))
       openAddress()
+      return
+    }
+    if (deliveryBlock) {
+      setStepIdx(steps.indexOf('entrega'))
+      setError(deliveryBlock)
+      toast.error(deliveryBlock)
       return
     }
     if (pickPayment && !selectedPayment) {
@@ -665,6 +702,7 @@ export default function Checkout() {
         coupon: appliedCoupon,
         clientOrderId,
         deliveryAddress: deliverToAddress ? address : null,
+        deliveryPoint: deliverToAddress && delivery.mode === 'hex' ? address?.point ?? null : null,
         cash: askChange ? (needsChange && changeFor ? { needsChange: true, changeFor } : { needsChange: false }) : undefined,
       })
 
@@ -861,7 +899,7 @@ export default function Checkout() {
                     <Icon name="location" size={18} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    {isAddressComplete(address, neighborhoods) ? (
+                    {isAddressComplete(address, delivery) ? (
                       <>
                         <span className="block text-sm font-semibold truncate" style={{ color: 'var(--text-hi)' }}>{addressLine1(address)}</span>
                         <span className="block text-xs truncate" style={{ color: 'var(--text-lo)' }}>
@@ -1085,7 +1123,7 @@ export default function Checkout() {
                 <p className="text-xs text-amber-600">Seu nome será chamado quando o pedido estiver pronto.</p>
               )}
 
-              {deliverToAddress && isAddressComplete(address, neighborhoods) && (
+              {deliverToAddress && isAddressComplete(address, delivery) && (
                 <div className="flex items-start gap-3 pt-3 border-t border-dashed" style={{ borderColor: 'var(--divider)' }}>
                   <span className="w-6 flex justify-center pt-0.5" style={{ color: 'var(--text-lo)' }}>
                     <Icon name="location" size={16} />
@@ -1095,6 +1133,10 @@ export default function Checkout() {
                     <p className="text-xs" style={{ color: 'var(--text-lo)' }}>{addressLine2(address)}</p>
                     {address.complement && <p className="text-xs" style={{ color: 'var(--text-lo)' }}>{address.complement}</p>}
                     <p className="text-xs" style={{ color: 'var(--text-lo)' }}>Ref: {address.reference}</p>
+                    {currentHexQuote?.quote?.delivers && currentHexQuote.quote.timeText && (
+                      <p className="text-xs" style={{ color: 'var(--text-lo)' }}>Chega em {currentHexQuote.quote.timeText}</p>
+                    )}
+                    {deliveryBlock && <p className="text-xs font-semibold" style={{ color: '#dc2626' }}>{deliveryBlock}</p>}
                   </div>
                   <button type="button" onClick={() => openAddress()} aria-label="Editar endereço"
                     className="p-2 -m-2" style={{ color: 'var(--text-lo)' }}>
@@ -1262,7 +1304,7 @@ export default function Checkout() {
           <span className="font-semibold" style={{ color: 'var(--text-hi)' }}>Total</span>
           <span className="text-lg font-bold" style={{ color: 'var(--text-hi)' }}>{formatCurrency(finalTotal)}</span>
         </div>
-        {deliverToAddress && neighborhoods.length > 0 && (
+        {deliverToAddress && (delivery.neighborhoods.length > 0 || delivery.mode === 'hex' || delivery.fixedFee !== null) && (
           <p className="text-xs text-right -mt-2 mb-2.5" style={{ color: 'var(--text-lo)' }}>
             Taxa de Entrega: {deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Grátis'}
           </p>
@@ -1279,7 +1321,8 @@ export default function Checkout() {
     </div>
 
       {addressOpen && <DeliveryAddressModal
-        neighborhoods={neighborhoods}
+        config={delivery}
+        branchId={params?.branchId ?? ''}
         initial={book.list.find((a) => a.id === editingId) ?? null}
         onClose={() => setAddressOpen(false)}
         onConfirm={(a) => {
