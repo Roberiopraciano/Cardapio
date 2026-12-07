@@ -15,6 +15,7 @@ import { useContentTranslator } from '../lib/useTranslatedContent'
 import Icon from '../components/Icon'
 import HeaderButton from '../components/HeaderButton'
 import ConfirmModal from '../components/ConfirmModal'
+import StoreInfoModal from '../components/StoreInfoModal'
 import { CategoryTabsSkeleton, MenuSkeleton } from '../components/SkeletonLoader'
 import ImageWithFallback from '../components/ImageWithFallback'
 import type { Product } from '../types'
@@ -79,6 +80,7 @@ export default function Home() {
   const [waiterCooldown, setWaiterCooldown] = useState(false)
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [voiceOpen, setVoiceOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navigate = useNavigate()
   const tr = useContentTranslator()
@@ -229,6 +231,8 @@ export default function Home() {
     doRestart()
   }
 
+  const closeInfo = useCallback(() => setInfoOpen(false), [])
+
   const doRestart = () => {
     setConfirmRestart(false)
     clearCart()
@@ -248,9 +252,22 @@ export default function Home() {
             <img src={logo} alt={branch?.name} className="w-10 h-10 rounded-xl object-cover flex-shrink-0" />
           )}
           <div className="flex-1 min-w-0">
-            <h1 className="text-sm font-bold truncate" style={{ color: 'var(--text-hi)' }}>
-              {branch?.name}
-            </h1>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-sm font-bold truncate" style={{ color: 'var(--text-hi)' }}>
+                {branch?.name}
+              </h1>
+              {/* Informações da loja: endereço, telefone, mapa e horários */}
+              <button
+                type="button"
+                onClick={() => setInfoOpen(true)}
+                aria-label="Informações da loja"
+                title="Informações da loja"
+                className="flex-shrink-0 w-6 h-6 -my-1 rounded-full flex items-center justify-center active:scale-90 transition-transform"
+                style={{ color: 'var(--text-lo)' }}
+              >
+                <Icon name="info" size={14} />
+              </button>
+            </div>
             {/* Modalidade sempre visível: ela muda embalagem e preço, e o
                 cliente escolheu isso lá no início — sem lembrete, ele monta o
                 pedido inteiro sem saber em qual modalidade está */}
@@ -506,6 +523,13 @@ export default function Home() {
         cancelLabel="Continuar pedindo"
         onConfirm={doRestart}
         onCancel={() => setConfirmRestart(false)}
+      />
+
+      <StoreInfoModal
+        open={infoOpen}
+        onClose={closeInfo}
+        branch={branch}
+        periods={periods}
       />
     </div>
   )
