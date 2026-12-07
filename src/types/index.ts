@@ -194,6 +194,8 @@ export interface Branch {
   settingsWeb?: {
     /** "Cor primária" do Config. Cardápio (painel). Vence as cores legadas de settingsTotem. */
     primaryColor?: string
+    /** "Logo do cabeçalho" do Config. Cardápio (painel). */
+    logo?: string
     voiceOrderEnabled?: boolean
     simpleAuth?: string
     businessHours?: Array<{ open: string; close: string; label: string }>
@@ -393,6 +395,12 @@ export interface Company {
   settingsTotem?: {
     primaryColor?: string
     logo?: string
+    [key: string]: unknown
+  }
+  /** Configurações da franquia; `icon512` é a logo/ícone mostrada no painel. */
+  settings?: {
+    icon512?: string
+    headerLogo?: string
     [key: string]: unknown
   }
 }

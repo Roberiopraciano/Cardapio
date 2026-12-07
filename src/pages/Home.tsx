@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState, useEffect, useCallback } from 'react'
+import { resolveHeaderLogo } from '../lib/headerLogo'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../store/appStore'
 import { useCartStore } from '../store/cartStore'
@@ -209,7 +210,11 @@ export default function Home() {
     setTimeout(() => setWaiterCooldown(false), 60_000)
   }, [waiterCooldown, showWaiterCall, params, branch])
 
-  const logo = company?.settingsTotem?.['logo'] as string | undefined
+  const logo = resolveHeaderLogo(
+    branch?.settingsWeb as Record<string, unknown> | undefined,
+    company?.settingsTotem,
+    company?.settings,
+  )
 
   /**
    * Volta ao início da sessão: banners, modalidade e idioma.
