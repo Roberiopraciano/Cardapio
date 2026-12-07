@@ -49,6 +49,9 @@ export function normalizeColor(input: string): string | null {
     return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`.toLowerCase()
   }
   if (/^[a-f\d]{6}$/i.test(hex)) return `#${hex.toLowerCase()}`
+  // "#AARRGGBB": formato do seletor do painel (alpha na frente, como no Flutter).
+  // O cardápio só usa o RGB; a transparência é descartada.
+  if (/^[a-f\d]{8}$/i.test(hex)) return `#${hex.slice(2).toLowerCase()}`
   // rgb()/hsl()/nome CSS: passa direto, o browser resolve
   if (/^(rgb|hsl)a?\(/i.test(v)) return v
   return null
@@ -92,6 +95,39 @@ function shift(hex: string, amount: number): string {
   const target = luminance(hex) > 0.5 ? 0 : 255
   const mix = (c: number) => Math.round(c + (target - c) * amount)
   return `rgb(${mix(rgb.r)},${mix(rgb.g)},${mix(rgb.b)})`
+}
+
+/**
+ * Monta o objeto que `applyCompanyTheme` recebe, resolvendo a cor de marca.
+ *
+ * Cor de marca, da mais específica para a mais geral (a primeira válida vence):
+ *   1. `branch.settingsWeb.primaryColor`   — "Cor primária" do Config. Cardápio da unidade
+ *   2. `branch.settingsTotem` (nomes legados) — cadastro antigo da unidade
+ *   3. `company.settingsTotem` (nomes legados) — padrão da franquia
+ *
+ * Antes, `{...branch.settingsTotem, ...company.settingsTotem}` fazia a franquia
+ * sempre ganhar da unidade — e uma cor vazia ("") na franquia apagava a da
+ * unidade, caindo no verde padrão. Aqui um valor vazio ou inválido só é pulado.
+ *
+ * Os demais campos (fundo etc.) mantêm o merge antigo, para não mudar o que já
+ * funcionava.
+ */
+export function resolveThemeSettings(
+  branchWeb: Settings,
+  branchTotem: Settings,
+  companyTotem: Settings,
+): Record<string, unknown> {
+  const brand =
+    pickColor({ primaryColor: branchWeb?.['primaryColor'] }, ['primaryColor'])
+    ?? pickColor(branchTotem, BRAND_KEYS)
+    ?? pickColor(companyTotem, BRAND_KEYS)
+
+  return {
+    ...(branchTotem ?? {}),
+    ...(companyTotem ?? {}),
+    // Sobrescreve a chave que `applyCompanyTheme` lê primeiro
+    primaryColor: brand ?? undefined,
+  }
 }
 
 /**

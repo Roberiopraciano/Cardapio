@@ -7,7 +7,7 @@ import { setStorageScope } from './lib/storageScope'
 import { buildMenuData } from './lib/dataLinker'
 import { preloadMenuImages } from './lib/imageCache'
 import { checkBranchOpen } from './lib/businessPeriod'
-import { applyCompanyTheme } from './lib/theme'
+import { applyCompanyTheme, resolveThemeSettings } from './lib/theme'
 import { Analytics } from './lib/analytics'
 import { branchLanguages } from './lib/i18n'
 import { applyMockSettings } from './lib/mockSettings'
@@ -179,10 +179,13 @@ function Boot() {
           ),
         )
 
-        applyCompanyTheme({
-          ...(rawBranch['settingsTotem'] as Record<string, unknown> | undefined),
-          ...(rawCompany['settingsTotem'] as Record<string, unknown> | undefined),
-        })
+        applyCompanyTheme(
+          resolveThemeSettings(
+            branchObj.settingsWeb as Record<string, unknown> | undefined,
+            rawBranch['settingsTotem'] as Record<string, unknown> | undefined,
+            rawCompany['settingsTotem'] as Record<string, unknown> | undefined,
+          ),
+        )
 
         // Idiomas habilitados na branch (settingsWeb.languages)
         useLangStore.getState().initLanguages(

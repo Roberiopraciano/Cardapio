@@ -192,6 +192,8 @@ export interface Branch {
   phone: string
   settingsTotem: Record<string, unknown>
   settingsWeb?: {
+    /** "Cor primária" do Config. Cardápio (painel). Vence as cores legadas de settingsTotem. */
+    primaryColor?: string
     voiceOrderEnabled?: boolean
     simpleAuth?: string
     businessHours?: Array<{ open: string; close: string; label: string }>
