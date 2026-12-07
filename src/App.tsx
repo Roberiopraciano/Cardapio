@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAppStore } from './store/appStore'
 import { api, clearStaleApiCache, ApiError } from './api/client'
-import { parseQrParams } from './lib/qrParams'
+import { parseQrParams, readBranchSlug, withBranchId } from './lib/qrParams'
 import { setStorageScope } from './lib/storageScope'
 import { buildMenuData } from './lib/dataLinker'
 import { preloadMenuImages } from './lib/imageCache'
@@ -74,9 +74,27 @@ function Boot() {
   }, [loading])
 
   useEffect(() => {
+    // Endereço por slug (cardapio.../bebelu-centro?mode=...). `?branch=` na
+    // query continua valendo e tem prioridade: QR Codes antigos seguem abrindo.
+    const slug = new URLSearchParams(window.location.search).has('branch')
+      ? null
+      : readBranchSlug(window.location.pathname)
+    if (slug) {
+      api.resolveBranchSlug(slug)
+        .then((res) => boot(withBranchId(window.location.search, res.data._id)))
+        .catch((err) => {
+          console.error('Slug do cardápio não encontrado:', slug, err)
+          setBootError(classifyBootError(err))
+          setLoading(false)
+        })
+    } else {
+      boot(window.location.search)
+    }
+
+    function boot(search: string) {
     // Link malformado é decidido aqui, sem rede: mandar um `_id` cortado para a
     // API só produz um 500 que não diz nada ao cliente. Ver src/lib/qrParams.ts
-    const parsed = parseQrParams(window.location.search)
+    const parsed = parseQrParams(search)
     if (!parsed.ok) {
       // O motivo fica no console para a casa descobrir que gerou QR errado
       console.error('QR Code inválido:', parsed.reason)
@@ -227,6 +245,7 @@ function Boot() {
         setBooted(true)
       }
     })()
+    }
   }, [])
 
   if (loading) return <Splash />
@@ -281,6 +300,8 @@ function Boot() {
         <Route path="/conta" element={<Col><TableBill /></Col>} />
         <Route path="/perfil" element={<Col><Profile /></Col>} />
         <Route path="/pedidos" element={<Col><OrderHistory /></Col>} />
+        {/* Entrada pelo slug da unidade: a Home, mantendo o endereço na barra */}
+        <Route path="/:slug" element={<Home />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {isCheckout && <Checkout />}

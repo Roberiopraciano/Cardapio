@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseQrParams, COUNTER_TABLE, DELIVERY_TABLE, isKnownMode } from '../lib/qrParams'
+import { parseQrParams, COUNTER_TABLE, DELIVERY_TABLE, isKnownMode, readBranchSlug, withBranchId } from '../lib/qrParams'
 
 const VALID_ID = '658afd3d0ce8b35a1c2d4e6f' // 24 hex
 
@@ -127,5 +127,30 @@ describe('parseQrParams — links inválidos', () => {
   it('table longa demais → badLink', () => {
     expect(parseQrParams(`?branch=${VALID_ID}&table=${'M'.repeat(33)}`))
       .toMatchObject({ ok: false, kind: 'badLink' })
+  })
+})
+
+describe('endereço por slug (cardapio.../{slug})', () => {
+  it('lê o slug do caminho, em minúsculas', () => {
+    expect(readBranchSlug('/bebelu-laboratorio')).toBe('bebelu-laboratorio')
+    expect(readBranchSlug('/Bebelu-Laboratorio/')).toBe('bebelu-laboratorio')
+  })
+
+  it('páginas do próprio app e caminhos com mais de um nível não são slug', () => {
+    expect(readBranchSlug('/')).toBeNull()
+    expect(readBranchSlug('/conta')).toBeNull()
+    expect(readBranchSlug('/checkout')).toBeNull()
+    expect(readBranchSlug('/produto/123')).toBeNull()
+  })
+
+  it('recusa o que não segue a regra do painel', () => {
+    expect(readBranchSlug('/bebelu_centro')).toBeNull()
+    expect(readBranchSlug('/-bebelu')).toBeNull()
+    expect(readBranchSlug('/%E0%A4%A')).toBeNull()
+  })
+
+  it('o _id resolvido entra na query e o resto do link é preservado', () => {
+    const search = withBranchId('?mode=mesa&table=12', '6aa8752b6191072796eaa4e3')
+    expect(parseQrParams(search)).toEqual({ ok: true, branchId: '6aa8752b6191072796eaa4e3', table: '12', mode: 'mesa' })
   })
 })

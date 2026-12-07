@@ -429,6 +429,10 @@ export const api = {
     return ((await res.json()) as { quote: DeliveryQuote }).quote
   },
 
+  /** Slug da URL (cardapio.../{slug}) → `_id` da unidade. 404 se não existir. */
+  resolveBranchSlug: (slug: string) =>
+    request<{ data: { _id: string; slug: string; company: string } }>(`api/branches/slug/${encodeURIComponent(slug)}`),
+
   getBranch: (id: string) =>
     request<{ data: unknown[] }>(`api/branches?_id=${id}`),
 

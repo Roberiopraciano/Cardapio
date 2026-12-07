@@ -110,3 +110,34 @@ export function parseQrParams(search: string): ValidParams | InvalidParams {
 
   return { ok: true, branchId, table, mode }
 }
+
+/**
+ * Endereço legível da unidade: `cardapio.../{slug}?mode=...`.
+ *
+ * Mesmas regras do painel (App\Support\BranchSlug): minúsculas, números e
+ * hífen. Um caminho que é página do próprio app (`/conta`, `/produto/1`…) não
+ * é slug. O slug só diz QUAL unidade: o app o troca pelo `_id` na API e segue
+ * pelo fluxo de sempre, então carrinho, cache e dados locais não mudam.
+ */
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const APP_PATHS = new Set(['produto', 'confirmacao', 'totem', 'conta', 'perfil', 'pedidos', 'checkout'])
+
+export function readBranchSlug(pathname: string): string | null {
+  const segments = pathname.split('/').filter(Boolean)
+  if (segments.length !== 1) return null
+  let slug: string
+  try {
+    slug = decodeURIComponent(segments[0]).trim().toLowerCase()
+  } catch {
+    return null
+  }
+  if (slug.length > 80 || !SLUG.test(slug) || APP_PATHS.has(slug)) return null
+  return slug
+}
+
+/** Põe o `_id` resolvido do slug na query, para `parseQrParams` validar o resto. */
+export function withBranchId(search: string, branchId: string): string {
+  const sp = new URLSearchParams(search)
+  sp.set('branch', branchId)
+  return `?${sp.toString()}`
+}
